@@ -55,8 +55,8 @@ UPSTREAMS = [
     ),
     (
         "sgmodule",
-        "YouTube-HideShorts",
-        "https://raw.githubusercontent.com/Aioneas/Surge/main/Module/youtube.aioneas.hide-shorts.sgmodule",
+        "YouTube-Enhance",
+        "https://raw.githubusercontent.com/Maasea/sgmodule/master/YouTube.Enhance.sgmodule",
     ),
     (
         "sgmodule",
@@ -64,6 +64,14 @@ UPSTREAMS = [
         "https://raw.githubusercontent.com/app2smile/rules/master/module/tieba.sgmodule",
     ),
 ]
+
+
+SGMODULE_ARG_OVERRIDES: dict[str, dict[str, str]] = {
+    "YouTube-Enhance": {
+        "屏蔽Shorts按钮": "true",
+        "屏蔽选段按钮": "false",
+    },
+}
 
 
 def fetch_text(url: str) -> str:
@@ -362,7 +370,8 @@ class StashBuilder:
                         pass
                 if "argument" in kv:
                     arg_val = kv["argument"]
-                    for ak, av in arg_defaults.items():
+                    merged_args = {**arg_defaults, **SGMODULE_ARG_OVERRIDES.get(tag, {})}
+                    for ak, av in merged_args.items():
                         arg_val = arg_val.replace(f"{{{{{{{ak}}}}}}}", av)
                     entry["argument"] = arg_val
                 self.add_script(entry)

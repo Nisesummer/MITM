@@ -3,6 +3,9 @@
 name: 个人综合去广告与净化（自动同步）
 rules:
 - DOMAIN-SUFFIX,sigmob.cn,REJECT
+- AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,googlevideo.com)),REJECT
+- AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,youtube.com)),REJECT
+- AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN,youtubei.googleapis.com)),REJECT
 - DOMAIN-SUFFIX,adlaunch.moji.com,REJECT
 - DOMAIN-SUFFIX,optimus-ads.amap.com,DIRECT
 - DOMAIN,ad.12306.cn,DIRECT
@@ -15,6 +18,7 @@ rules:
 http:
   mitm:
   - api.hellobike.com
+  - -redirector*.googlevideo.com
   - interface*.music.163.com
   - '*.api.moji.com'
   - tnc*-*.zijieapi.com
@@ -493,10 +497,7 @@ http:
   - spclient.wg.spotify.com
   - 180.96.8.44
   - 125.215.147.40
-  - -redirector*.googlevideo.com
   - '*.googlevideo.com'
-  - www.youtube.com
-  - s.youtube.com
   - youtubei.googleapis.com
   url-rewrite:
   - ^https://api\.hellobike\.com/api\?adx\.ssp\.(show|callback) - reject-dict
@@ -972,11 +973,6 @@ http:
   - ^https?:\/\/ossx-link\.ztehome\.com\.cn.*\/get-ad-position-info - reject-200
   - ^https?:\/\/www\.biguotk\.com\/api\/advertising - reject
   - ^https?:\/\/misc\.eol\.cn\/js\/target\/move\/zskyApp\/Appqdkp\/.*json - reject
-  - (^https?:\/\/[\w-]+\.googlevideo\.com\/(?!dclk_video_ads).+?)&ctier=L(&.+?),ctier,(.+) $1$2$3 302
-  - ^https?:\/\/[\w-]+\.googlevideo\.com\/(?!(dclk_video_ads|videoplayback\?)).+&oad - reject-200
-  - ^https?:\/\/(www|s)\.youtube\.com\/api\/stats\/ads - reject-200
-  - ^https?:\/\/(www|s)\.youtube\.com\/(pagead|ptracking) - reject-200
-  - ^https?:\/\/s\.youtube\.com\/api\/stats\/qoe\?adcontext - reject-200
   script:
   - match: ^https?:\/\/interface(\d)?\.music\.163\.com\/e?api\/link\/home\/framework\/tab
     name: neteaseads-netease-adblock
@@ -1306,14 +1302,26 @@ http:
     name: startupads-zhihu_openads
     type: response
     require-body: true
-  - match: ^https?:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/(browse|next|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch)
-    name: youtube-hideshorts-youtube-response
+  - match: ^https:\/\/youtubei\.googleapis\.com\/(youtubei\/v1\/(browse|next|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch|log_event|config))(\?(.*))?$
+    name: youtube-enhance-youtube-response
     type: response
     require-body: true
     binary-mode: true
     max-size: -1
-    timeout: 60
-    argument: '{"lyricLang":"off","captionLang":"off","blockUpload":true,"blockImmersive":false,"blockShorts":true,"debug":false}'
+    argument: '{"captionLang":"off","blockUpload":true,"blockImmersive":false,"blockShorts":true,"debug":false}'
+  - match: ^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback.+&ack.*
+    name: youtube-enhance-youtube-request
+    type: request
+    require-body: true
+    binary-mode: true
+    max-size: -1
+    argument: '{"captionLang":"off"}'
+  - match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/log_event
+    name: youtube-enhance-youtube-request
+    type: request
+    require-body: true
+    binary-mode: true
+    max-size: -1
   - match: ^https?:\/\/(tiebac|c\.tieba)\.baidu\.com\/(c\/(s\/sync|f\/(ad\/getSplashAd|frs\/(page|threadlist|generalTabList)|pb\/(pic)?page|excellent\/personalized))$|tiebaads\/commonbatch\?)
     name: tiebaads-tieba-json
     type: response
@@ -1417,8 +1425,11 @@ script-providers:
   startupads-zhihu_openads:
     url: https://raw.githubusercontent.com/ddgksf2013/Scripts/refs/heads/master/zhihu_openads.js
     interval: 86400
-  youtube-hideshorts-youtube-response:
-    url: https://raw.githubusercontent.com/Aioneas/Surge/main/Script/youtube.response.js
+  youtube-enhance-youtube-response:
+    url: https://raw.githubusercontent.com/Maasea/sgmodule/master/Script/Youtube/youtube.response.js
+    interval: 86400
+  youtube-enhance-youtube-request:
+    url: https://raw.githubusercontent.com/Maasea/sgmodule/master/Script/Youtube/youtube.request.js
     interval: 86400
   tiebaads-tieba-json:
     url: https://raw.githubusercontent.com/app2smile/rules/master/js/tieba-json.js
