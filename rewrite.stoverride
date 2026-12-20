@@ -1,13 +1,23 @@
 name: 个人去广告与 MitM 覆写
 
 http:
+  force-http-engine:
+    # 百度贴吧核心接口走 80 端口明文 HTTP（TUN 入站），Stash 5.1 需加入此项才能进入 HTTP 引擎触发脚本
+    - "tiebac.baidu.com"
+    - "c.tieba.baidu.com"
+
   mitm:
     - "api.hellobike.com"
     - "-redirector*.googlevideo.com"
+    - "c.tieba.baidu.com"
+    # CAD看图王广告位配置接口（仅改写 /ad/v*/adSetting，不影响登录/看图/云文档）
+    - "gsapi.gstarcad.com"
 
   url-rewrite:
     # 哈啰（App / 支付宝小程序）：自家广告平台的广告下发与曝光回传（开屏等广告位）
     - '^https://api\.hellobike\.com/api\?adx\.ssp\.(show|callback) - reject-dict'
+    # CAD看图王：广告位总控下发接口
+    - '^https://gsapi\.gstarcad\.com/ad/v\d+/adSetting - reject-dict'
 
 rules:
   # 哈啰 App 内置的第三方广告 SDK：Sigmob（穿山甲、广点通已由通用广告规则拦截）
@@ -16,3 +26,28 @@ rules:
   - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,googlevideo.com)),REJECT
   - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,youtube.com)),REJECT
   - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN,youtubei.googleapis.com)),REJECT
+  # 百度贴吧：禁 QUIC 回落 TCP、拦漏网 HTTPDNS 与信息流广告域
+  - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN,qtieba.baidu.com)),REJECT
+  - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN,tiebac.baidu.com)),REJECT
+  - IP-CIDR,180.76.76.112/32,REJECT,no-resolve
+  - DOMAIN,httpdns.baidu.com,REJECT
+  - DOMAIN,httpsdns.baidu.com,REJECT
+  - DOMAIN,httpdns.baidubce.com,REJECT
+  - DOMAIN,nadvideo2.baidu.com,REJECT
+  - DOMAIN,als.baidu.com,REJECT
+  - DOMAIN-SUFFIX,ubixioe.com,REJECT
+  # 墨迹天气（*.moweather.com）：拦开屏/广告接口，主接口直连避免走代理触发服务端 geosite:cn 拒绝
+  - DOMAIN,adl.api.moweather.com,REJECT
+  - DOMAIN,mcsop.api.moweather.com,REJECT
+  - DOMAIN-SUFFIX,moweather.com,DIRECT
+  # CAD看图王：拦截开屏聚合广告 SDK（TopOn/statisticslinks、aishuttler、llyclub、edimob 等）并直连主接口
+  - DOMAIN-SUFFIX,statisticslinks.com,REJECT
+  - DOMAIN-SUFFIX,aishuttler.com,REJECT
+  - DOMAIN-SUFFIX,llyclub.cn,REJECT
+  - DOMAIN-SUFFIX,edimob.com,REJECT
+  - DOMAIN,bid.atx.hangzhoumengfa.com,REJECT
+  - DOMAIN,monitor.ads.8le8le.com,REJECT
+  - DOMAIN,impdsp.meituan.com,REJECT
+  - DOMAIN,qh-material.taobao.com,REJECT
+  - DOMAIN,wcp.taobao.com,REJECT
+  - DOMAIN-SUFFIX,gstarcad.com,DIRECT

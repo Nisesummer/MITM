@@ -6,6 +6,28 @@ rules:
 - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,googlevideo.com)),REJECT
 - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN-SUFFIX,youtube.com)),REJECT
 - AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN,youtubei.googleapis.com)),REJECT
+- AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN,qtieba.baidu.com)),REJECT
+- AND,((NETWORK,UDP),(DST-PORT,443),(DOMAIN,tiebac.baidu.com)),REJECT
+- IP-CIDR,180.76.76.112/32,REJECT,no-resolve
+- DOMAIN,httpdns.baidu.com,REJECT
+- DOMAIN,httpsdns.baidu.com,REJECT
+- DOMAIN,httpdns.baidubce.com,REJECT
+- DOMAIN,nadvideo2.baidu.com,REJECT
+- DOMAIN,als.baidu.com,REJECT
+- DOMAIN-SUFFIX,ubixioe.com,REJECT
+- DOMAIN,adl.api.moweather.com,REJECT
+- DOMAIN,mcsop.api.moweather.com,REJECT
+- DOMAIN-SUFFIX,moweather.com,DIRECT
+- DOMAIN-SUFFIX,statisticslinks.com,REJECT
+- DOMAIN-SUFFIX,aishuttler.com,REJECT
+- DOMAIN-SUFFIX,llyclub.cn,REJECT
+- DOMAIN-SUFFIX,edimob.com,REJECT
+- DOMAIN,bid.atx.hangzhoumengfa.com,REJECT
+- DOMAIN,monitor.ads.8le8le.com,REJECT
+- DOMAIN,impdsp.meituan.com,REJECT
+- DOMAIN,qh-material.taobao.com,REJECT
+- DOMAIN,wcp.taobao.com,REJECT
+- DOMAIN-SUFFIX,gstarcad.com,DIRECT
 - DOMAIN-SUFFIX,adlaunch.moji.com,REJECT
 - DOMAIN-SUFFIX,optimus-ads.amap.com,DIRECT
 - DOMAIN,ad.12306.cn,DIRECT
@@ -16,9 +38,14 @@ rules:
 - DOMAIN-SUFFIX,adlog-ztjy.szy.cn,REJECT
 - IP-CIDR,180.76.76.200/32,REJECT,no-resolve
 http:
+  force-http-engine:
+  - tiebac.baidu.com
+  - c.tieba.baidu.com
   mitm:
   - api.hellobike.com
   - -redirector*.googlevideo.com
+  - c.tieba.baidu.com
+  - gsapi.gstarcad.com
   - interface*.music.163.com
   - '*.api.moji.com'
   - tnc*-*.zijieapi.com
@@ -501,6 +528,7 @@ http:
   - youtubei.googleapis.com
   url-rewrite:
   - ^https://api\.hellobike\.com/api\?adx\.ssp\.(show|callback) - reject-dict
+  - ^https://gsapi\.gstarcad\.com/ad/v\d+/adSetting - reject-dict
   - ^https?:\/\/interface(\d)?\.music\.163\.com\/e?api\/content\/activity\/music\/jar\/template\/list - reject-200
   - ^https?:\/\/interface(\d)?\.music\.163\.com\/e?api\/sp\/flow\/popup\/query - reject-200
   - ^https?:\/\/interface(\d)?\.music\.163\.com\/e?api\/vipmall\/couponcfg\/get - reject-200

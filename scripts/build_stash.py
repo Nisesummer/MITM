@@ -83,6 +83,7 @@ def fetch_text(url: str) -> str:
 class StashBuilder:
     def __init__(self) -> None:
         self.mitm: list[str] = []
+        self.force_http_engine: list[str] = []
         self.rules: list[str] = []
         self.rewrites: list[str] = []
         self.scripts: list[dict[str, Any]] = []
@@ -95,6 +96,13 @@ class StashBuilder:
             h = h.strip()
             if h and h not in self.mitm:
                 self.mitm.append(h)
+
+    def add_force_http_engine(self, hosts_str: str) -> None:
+        cleaned = re.sub(r"^\s*%(APPEND|INSERT)%\s*", "", hosts_str.strip())
+        for h in cleaned.split(","):
+            h = h.strip()
+            if h and h not in self.force_http_engine:
+                self.force_http_engine.append(h)
 
     def add_rule(self, rule: str) -> None:
         rule = rule.strip()
@@ -381,6 +389,8 @@ class StashBuilder:
         for r in data.get("rules") or []:
             self.add_rule(str(r))
         http = data.get("http") or {}
+        for h in http.get("force-http-engine") or []:
+            self.add_force_http_engine(str(h))
         for h in http.get("mitm") or []:
             self.add_mitm(str(h))
         for rw in (http.get("url-rewrite") or []) + (http.get("rewrite") or []):
@@ -393,14 +403,16 @@ class StashBuilder:
                 self.providers[pname] = pval
 
     def build_yaml(self) -> str:
+        http_block: dict[str, Any] = {}
+        if self.force_http_engine:
+            http_block["force-http-engine"] = self.force_http_engine
+        http_block["mitm"] = self.mitm
+        http_block["url-rewrite"] = self.rewrites
+        http_block["script"] = self.scripts
         doc: dict[str, Any] = {
             "name": "个人综合去广告与净化（自动同步）",
             "rules": self.rules,
-            "http": {
-                "mitm": self.mitm,
-                "url-rewrite": self.rewrites,
-                "script": self.scripts,
-            },
+            "http": http_block,
             "script-providers": self.providers,
         }
         header = (
@@ -430,6 +442,7 @@ def main() -> None:
     OUTPUT_FILE.write_text(output, encoding="utf-8")
     print(
         f"Generated {OUTPUT_FILE}: "
+        f"{len(builder.force_http_engine)} force-http-engine hosts, "
         f"{len(builder.mitm)} mitm hosts, "
         f"{len(builder.rules)} rules, "
         f"{len(builder.rewrites)} rewrites, "
