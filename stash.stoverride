@@ -36,6 +36,7 @@ rules:
 - DOMAIN-SUFFIX,iyes.youku.com,REJECT
 - DOMAIN-SUFFIX,innoads.cn,REJECT
 - DOMAIN-SUFFIX,adlog-ztjy.szy.cn,REJECT
+- AND,((DOMAIN,youtubei.googleapis.com),(PROTOCOL,QUIC)),REJECT
 - IP-CIDR,180.76.76.200/32,REJECT,no-resolve
 http:
   force-http-engine:
@@ -524,8 +525,14 @@ http:
   - spclient.wg.spotify.com
   - 180.96.8.44
   - 125.215.147.40
-  - '*.googlevideo.com'
+  - rr*.googlevideo.com
+  - s.youtube.com
+  - www.youtube.com
   - youtubei.googleapis.com
+  mock:
+  - match: ^https?://(?:s\.youtube\.com/api/stats/ads|www\.youtube\.com/(?:pagead|pcs)/)
+    status-code: 404
+    base64: ''
   url-rewrite:
   - ^https://api\.hellobike\.com/api\?adx\.ssp\.(show|callback) - reject-dict
   - ^https://gsapi\.gstarcad\.com/ad/v\d+/adSetting - reject-dict
@@ -1330,26 +1337,42 @@ http:
     name: startupads-zhihu_openads
     type: response
     require-body: true
-  - match: ^https:\/\/youtubei\.googleapis\.com\/(youtubei\/v1\/(browse|next|player|search|reel\/reel_watch_sequence|guide|account\/get_setting|get_watch|log_event|config))(\?(.*))?$
-    name: youtube-enhance-youtube-response
+  - name: youtube-enhance-youtube-stash-request
+    match: ^https?://(?:(?:youtubei\.googleapis\.com/youtubei/v1/(?:player/ad_break|log_event))|(?:[A-Za-z0-9_-]+\.googlevideo\.com/(?:initplayback|videoplayback)))(?:\?.*)?$
+    type: request
+    require-body: true
+    binary-mode: true
+    max-size: 0
+    timeout: 15
+    engine: webkit
+    argument: '{"autoHd":false,"blockAi":false,"blockGames":false,"blockShorts":true,"blockStore":false,"blockUpload":true,"blockVerticalLive":false,"jumpAhead":false,"onTheGo":false,"homeFeedPatch":true,"captionLang":"off","lyricLang":"off"}'
+  - name: youtube-enhance-youtube-stash-response
+    match: ^https?://youtubei\.googleapis\.com/youtubei/v1/(?:navigation/resolve_url|browse|next|player|search|reel/reel_watch_sequence|guide|account/get_setting|get_watch)(?:\?.*)?$
     type: response
     require-body: true
     binary-mode: true
-    max-size: -1
-    argument: '{"captionLang":"off","blockUpload":true,"blockImmersive":false,"blockShorts":true,"debug":false}'
-  - match: ^https?:\/\/[\w-]+\.googlevideo\.com\/initplayback.+&ack.*
-    name: youtube-enhance-youtube-request
-    type: request
+    max-size: 0
+    timeout: 10
+    engine: webkit
+    argument: '{"autoHd":false,"blockAi":false,"blockGames":false,"blockShorts":true,"blockStore":false,"blockUpload":true,"blockVerticalLive":false,"jumpAhead":false,"onTheGo":false,"homeFeedPatch":true,"captionLang":"off","lyricLang":"off"}'
+  - name: youtube-enhance-youtube-stash-key
+    match: ^https?://youtubei\.googleapis\.com/youtubei/v1/(?:config|log_event)(?:\?.*)?$
+    type: response
     require-body: true
     binary-mode: true
-    max-size: -1
-    argument: '{"captionLang":"off"}'
-  - match: ^https:\/\/youtubei\.googleapis\.com\/youtubei\/v1\/log_event
-    name: youtube-enhance-youtube-request
-    type: request
+    max-size: 0
+    timeout: 10
+    engine: webkit
+    argument: '{"autoHd":false,"blockAi":false,"blockGames":false,"blockShorts":true,"blockStore":false,"blockUpload":true,"blockVerticalLive":false,"jumpAhead":false,"onTheGo":false,"homeFeedPatch":true,"captionLang":"off","lyricLang":"off"}'
+  - name: youtube-enhance-youtube-stash-ump
+    match: ^https?://[A-Za-z0-9_-]+\.googlevideo\.com/initplayback(?:\?.*)?$
+    type: response
     require-body: true
     binary-mode: true
-    max-size: -1
+    max-size: 0
+    timeout: 10
+    engine: webkit
+    argument: '{"autoHd":false,"blockAi":false,"blockGames":false,"blockShorts":true,"blockStore":false,"blockUpload":true,"blockVerticalLive":false,"jumpAhead":false,"onTheGo":false,"homeFeedPatch":true,"captionLang":"off","lyricLang":"off"}'
   - match: ^https?:\/\/(tiebac|c\.tieba)\.baidu\.com\/(c\/(s\/sync|f\/(ad\/getSplashAd|frs\/(page|threadlist|generalTabList)|pb\/(pic)?page|excellent\/personalized))$|tiebaads\/commonbatch\?)
     name: tiebaads-tieba-json
     type: response
@@ -1360,7 +1383,7 @@ http:
     type: response
     require-body: true
     binary-mode: true
-    max-size: -1
+    max-size: 0
     argument: per_filter_video_thread=0
 script-providers:
   neteaseads-netease-adblock:
@@ -1453,11 +1476,17 @@ script-providers:
   startupads-zhihu_openads:
     url: https://raw.githubusercontent.com/ddgksf2013/Scripts/refs/heads/master/zhihu_openads.js
     interval: 86400
-  youtube-enhance-youtube-response:
-    url: https://raw.githubusercontent.com/Maasea/sgmodule/master/Script/Youtube/youtube.response.js
+  youtube-enhance-youtube-stash-request:
+    url: https://raw.githubusercontent.com/Nisesummer/MITM/main/scripts/generated/youtube-enhance-youtube-stash-request.js
     interval: 86400
-  youtube-enhance-youtube-request:
-    url: https://raw.githubusercontent.com/Maasea/sgmodule/master/Script/Youtube/youtube.request.js
+  youtube-enhance-youtube-stash-response:
+    url: https://raw.githubusercontent.com/Nisesummer/MITM/main/scripts/generated/youtube-enhance-youtube-stash-response.js
+    interval: 86400
+  youtube-enhance-youtube-stash-key:
+    url: https://raw.githubusercontent.com/Nisesummer/MITM/main/scripts/generated/youtube-enhance-youtube-stash-key.js
+    interval: 86400
+  youtube-enhance-youtube-stash-ump:
+    url: https://raw.githubusercontent.com/Nisesummer/MITM/main/scripts/generated/youtube-enhance-youtube-stash-ump.js
     interval: 86400
   tiebaads-tieba-json:
     url: https://raw.githubusercontent.com/app2smile/rules/master/js/tieba-json.js

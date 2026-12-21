@@ -19,6 +19,10 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LOCAL_STASH_FILE = REPO_ROOT / "rewrite.stoverride"
 OUTPUT_FILE = REPO_ROOT / "stash.stoverride"
+GENERATED_SCRIPTS_DIR = REPO_ROOT / "scripts" / "generated"
+GENERATED_SCRIPTS_BASE_URL = (
+    "https://raw.githubusercontent.com/Nisesummer/MITM/main/scripts/generated"
+)
 
 MOJI_ENTRANCE_JS_URL = (
     "https://raw.githubusercontent.com/Nisesummer/MITM/main/scripts/moji-entrance.js"
@@ -54,9 +58,9 @@ UPSTREAMS = [
         "https://ddgksf2013.top/rewrite/StartUpAds.conf",
     ),
     (
-        "sgmodule",
+        "stoverride",
         "YouTube-Enhance",
-        "https://raw.githubusercontent.com/Maasea/sgmodule/master/YouTube.Enhance.sgmodule",
+        "https://raw.githubusercontent.com/your98k/Rule-Hub/main/Stash/YouTube-ADBlock-Enhanced.stoverride",
     ),
     (
         "sgmodule",
@@ -66,10 +70,21 @@ UPSTREAMS = [
 ]
 
 
-SGMODULE_ARG_OVERRIDES: dict[str, dict[str, str]] = {
+SGMODULE_ARG_OVERRIDES: dict[str, dict[str, str]] = {}
+
+STOVERRIDE_ARG_OVERRIDES: dict[str, dict[str, Any]] = {
     "YouTube-Enhance": {
-        "屏蔽Shorts按钮": "true",
-        "屏蔽选段按钮": "false",
+        "blockShorts": True,
+        "blockUpload": True,
+        "captionLang": "off",
+        "lyricLang": "off",
+    },
+}
+
+STOVERRIDE_SKIP_SCRIPTS: dict[str, set[str]] = {
+    "YouTube-Enhance": {
+        # 字幕翻译为 off 时不拦截 /api/timedtext
+        "YouTube.Stash.timedtext",
     },
 }
 
@@ -86,9 +101,11 @@ class StashBuilder:
         self.force_http_engine: list[str] = []
         self.rules: list[str] = []
         self.rewrites: list[str] = []
+        self.mocks: list[dict[str, Any]] = []
         self.scripts: list[dict[str, Any]] = []
         self.providers: dict[str, dict[str, Any]] = {}
         self._url_to_provider: dict[str, str] = {}
+        self.generated_scripts: dict[str, str] = {}
 
     def add_mitm(self, hosts_str: str) -> None:
         cleaned = re.sub(r"^\s*%(APPEND|INSERT)%\s*", "", hosts_str.strip())
@@ -124,6 +141,26 @@ class StashBuilder:
         line = line.strip()
         if line and line not in self.rewrites:
             self.rewrites.append(line)
+
+    def add_mock(self, entry: dict[str, Any]) -> None:
+        if entry and entry not in self.mocks:
+            self.mocks.append(entry)
+
+    def register_generated_provider(self, payload: str, hint: str, orig_name: str) -> str:
+        safe = re.sub(r"[^a-zA-Z0-9_-]+", "-", f"{hint}-{orig_name}").strip("-").lower()
+        if not safe:
+            safe = "script-" + hashlib.md5(payload.encode("utf-8")).hexdigest()[:8]
+        name = safe
+        idx = 2
+        while name in self.providers:
+            name = f"{safe}-{idx}"
+            idx += 1
+        filename = f"{name}.js"
+        self.generated_scripts[filename] = payload
+        url = f"{GENERATED_SCRIPTS_BASE_URL}/{filename}"
+        self.providers[name] = {"url": url, "interval": 86400}
+        self._url_to_provider[url] = name
+        return name
 
     def register_provider(self, url: str, hint: str) -> str:
         if url in self._url_to_provider:
@@ -368,7 +405,8 @@ class StashBuilder:
                     entry["binary-mode"] = True
                 if "max-size" in kv:
                     try:
-                        entry["max-size"] = int(kv["max-size"])
+                        ms = int(kv["max-size"])
+                        entry["max-size"] = 0 if ms < 0 else ms
                     except ValueError:
                         pass
                 if "timeout" in kv:
@@ -384,6 +422,90 @@ class StashBuilder:
                     entry["argument"] = arg_val
                 self.add_script(entry)
 
+    def _render_stoverride_value(self, value: Any, args_map: dict[str, Any]) -> Any:
+        if isinstance(value, str):
+            m_exact = re.fullmatch(r"\$\{args\.([A-Za-z][A-Za-z0-9_]*)\}", value)
+            if m_exact and m_exact.group(1) in args_map:
+                return args_map[m_exact.group(1)]
+
+            def _repl(m: re.Match[str]) -> str:
+                k, fmt = m.group(1), m.group(2)
+                if k not in args_map:
+                    return m.group(0)
+                v = args_map[k]
+                if fmt == "json":
+                    return json.dumps(v, ensure_ascii=False)
+                if isinstance(v, bool):
+                    return "true" if v else "false"
+                return "" if v is None else str(v)
+
+            return re.sub(
+                r"\$\{args\.([A-Za-z][A-Za-z0-9_]*)(?:\|(json))?\}",
+                _repl,
+                value,
+            )
+        if isinstance(value, list):
+            return [self._render_stoverride_value(x, args_map) for x in value]
+        if isinstance(value, dict):
+            return {
+                k: self._render_stoverride_value(v, args_map) for k, v in value.items()
+            }
+        return value
+
+    def parse_stoverride(self, text: str, tag: str) -> None:
+        data = yaml.safe_load(text) or {}
+        args_map: dict[str, Any] = {}
+        for k, spec in (data.get("arguments") or {}).items():
+            if isinstance(spec, dict) and "default" in spec:
+                args_map[k] = spec["default"]
+            elif isinstance(spec, dict) and spec.get("type") == "switch":
+                args_map[k] = False
+            else:
+                args_map[k] = ""
+        args_map.update(STOVERRIDE_ARG_OVERRIDES.get(tag, {}))
+
+        skip_scripts = STOVERRIDE_SKIP_SCRIPTS.get(tag, set())
+        raw_providers = data.get("script-providers") or {}
+        provider_name_map: dict[str, str] = {}
+
+        for r in data.get("rules") or []:
+            self.add_rule(str(self._render_stoverride_value(r, args_map)))
+
+        http = data.get("http") or {}
+        for h in http.get("force-http-engine") or []:
+            self.add_force_http_engine(str(self._render_stoverride_value(h, args_map)))
+        for h in http.get("mitm") or []:
+            self.add_mitm(str(self._render_stoverride_value(h, args_map)))
+        for rw in (http.get("url-rewrite") or []) + (http.get("rewrite") or []):
+            self.add_rewrite(str(self._render_stoverride_value(rw, args_map)))
+        for mk in http.get("mock") or []:
+            if isinstance(mk, dict):
+                self.add_mock(self._render_stoverride_value(mk, args_map))
+
+        for sc in http.get("script") or []:
+            if not isinstance(sc, dict):
+                continue
+            orig_name = str(sc.get("name") or "")
+            if orig_name in skip_scripts:
+                continue
+            rendered = self._render_stoverride_value(sc, args_map)
+            if orig_name and orig_name in raw_providers:
+                if orig_name not in provider_name_map:
+                    pval = raw_providers[orig_name]
+                    if isinstance(pval, dict) and "url" in pval:
+                        provider_name_map[orig_name] = self.register_provider(
+                            str(pval["url"]), tag
+                        )
+                    elif isinstance(pval, dict) and "payload" in pval:
+                        provider_name_map[orig_name] = self.register_generated_provider(
+                            str(pval["payload"]), tag, orig_name
+                        )
+                if orig_name in provider_name_map:
+                    rendered["name"] = provider_name_map[orig_name]
+            if isinstance(rendered.get("max-size"), int) and rendered["max-size"] < 0:
+                rendered["max-size"] = 0
+            self.add_script(rendered)
+
     def parse_local_stoverride(self, text: str) -> None:
         data = yaml.safe_load(text) or {}
         for r in data.get("rules") or []:
@@ -395,6 +517,9 @@ class StashBuilder:
             self.add_mitm(str(h))
         for rw in (http.get("url-rewrite") or []) + (http.get("rewrite") or []):
             self.add_rewrite(str(rw))
+        for mk in http.get("mock") or []:
+            if isinstance(mk, dict):
+                self.add_mock(mk)
         for sc in http.get("script") or []:
             if isinstance(sc, dict):
                 self.add_script(sc)
@@ -407,6 +532,8 @@ class StashBuilder:
         if self.force_http_engine:
             http_block["force-http-engine"] = self.force_http_engine
         http_block["mitm"] = self.mitm
+        if self.mocks:
+            http_block["mock"] = self.mocks
         http_block["url-rewrite"] = self.rewrites
         http_block["script"] = self.scripts
         doc: dict[str, Any] = {
@@ -424,6 +551,16 @@ class StashBuilder:
         )
 
 
+def write_generated_scripts(scripts_map: dict[str, str]) -> None:
+    GENERATED_SCRIPTS_DIR.mkdir(parents=True, exist_ok=True)
+    expected = set(scripts_map.keys())
+    for old in GENERATED_SCRIPTS_DIR.glob("*.js"):
+        if old.name not in expected:
+            old.unlink()
+    for fname, content in sorted(scripts_map.items()):
+        (GENERATED_SCRIPTS_DIR / fname).write_text(content, encoding="utf-8")
+
+
 def main() -> None:
     builder = StashBuilder()
 
@@ -437,17 +574,22 @@ def main() -> None:
             builder.parse_qx(text, tag)
         elif kind == "sgmodule":
             builder.parse_sgmodule(text, tag)
+        elif kind == "stoverride":
+            builder.parse_stoverride(text, tag)
 
+    write_generated_scripts(builder.generated_scripts)
     output = builder.build_yaml()
     OUTPUT_FILE.write_text(output, encoding="utf-8")
     print(
         f"Generated {OUTPUT_FILE}: "
         f"{len(builder.force_http_engine)} force-http-engine hosts, "
         f"{len(builder.mitm)} mitm hosts, "
+        f"{len(builder.mocks)} mocks, "
         f"{len(builder.rules)} rules, "
         f"{len(builder.rewrites)} rewrites, "
         f"{len(builder.scripts)} scripts, "
-        f"{len(builder.providers)} script-providers."
+        f"{len(builder.providers)} script-providers "
+        f"({len(builder.generated_scripts)} generated)."
     )
 
 
